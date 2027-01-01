@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Notebook Calendar</title>
+<style>
+/* Compact Norwegian two-month calendar, without external dependencies. */
+#notebook-calendar {
+  color-scheme: light dark;
+  --cal-fg: #37352f; --cal-muted: #777570;
+  --cal-bg: #fff; --cal-line: #e4e2df; --cal-out: #f4f4f2;
+  --cal-header: #f6f5f3; --cal-holiday: #fbe5e2; --cal-holiday-text: #a13b34;
+  --cal-private: #448361; --cal-work: #337ea9; --cal-red: #d44c47; --cal-gray: #838383;
+  max-width: 920px; margin: 0 auto; color: var(--cal-fg);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  #notebook-calendar {
+    --cal-fg: #e7e6e3; --cal-muted: #a4a19c; --cal-bg: #202020;
+    --cal-line: #45433f; --cal-out: #2b2a29; --cal-header: #30302e;
+    --cal-holiday: #512d2c; --cal-holiday-text: #ffb5ac;
+    --cal-private: #76ba91; --cal-work: #71b4e1; --cal-red: #f77872; --cal-gray: #aaa;
+  }
+}
+#notebook-calendar * { box-sizing: border-box; }
+#notebook-calendar .nc-months {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; align-items: start;
+}
+#notebook-calendar .nc-month { min-width: 0; }
+#notebook-calendar .nc-heading {
+  margin: 0 0 8px; font-size: 16px; font-weight: 600; letter-spacing: -.02em;
+}
+#notebook-calendar table {
+  border-collapse: collapse; width: 100%; table-layout: fixed; background: var(--cal-bg);
+  font-variant-numeric: tabular-nums;
+}
+#notebook-calendar th, #notebook-calendar td {
+  border: 1px solid var(--cal-line); padding: 0; height: 34px; text-align: center;
+  font-weight: 400; vertical-align: middle; white-space: nowrap;
+}
+#notebook-calendar thead th {
+  height: 28px; font-size: 12px; color: var(--cal-muted); background: var(--cal-header); font-weight: 500;
+}
+#notebook-calendar .nc-week-col { width: 11%; }
+#notebook-calendar .nc-week {
+  font-size: 12px; color: var(--cal-muted); background: var(--cal-header);
+}
+#notebook-calendar .nc-out { color: var(--cal-muted); background: var(--cal-out); }
+#notebook-calendar .nc-holiday { background: var(--cal-holiday); color: var(--cal-holiday-text); }
+#notebook-calendar .nc-today .nc-num {
+  font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px;
+}
+#notebook-calendar .nc-legend {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+  margin-top: 11px; font-size: 12px; color: var(--cal-muted);
+}
+#notebook-calendar .nc-legend span { white-space: nowrap; }
+#notebook-calendar .nc-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px;
+  vertical-align: 1px; background: var(--dot-color);
+}
+#notebook-calendar .nc-private { --dot-color: var(--cal-private); }
+#notebook-calendar .nc-work { --dot-color: var(--cal-work); }
+#notebook-calendar .nc-red { --dot-color: var(--cal-red); }
+#notebook-calendar .nc-unclassified { --dot-color: var(--cal-gray); }
+@media (max-width: 575px) {
+  #notebook-calendar .nc-months { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  #notebook-calendar th, #notebook-calendar td { height: 31px; }
+  #notebook-calendar thead th { height: 27px; }
+}
+body { margin: 0; padding: 12px; background: transparent; }
+</style>
+</head>
+<body>
+<div id="notebook-calendar" lang="en" role="region" aria-label="Current and next month calendar, Norway">
+  <div class="nc-months" aria-live="polite"></div>
+  <div class="nc-legend" aria-label="Calendar color key">
+    <span><i aria-hidden="true" class="nc-dot nc-private"></i>Private</span>
+    <span><i aria-hidden="true" class="nc-dot nc-work"></i>Work</span>
+    <span><i aria-hidden="true" class="nc-dot nc-red"></i>Holiday</span>
+    <span><i aria-hidden="true" class="nc-dot nc-unclassified"></i>Unclassified</span>
+  </div>
+  <noscript>Enable JavaScript to show the two-month calendar.</noscript>
+</div>
+<script>
+(() => {
+  'use strict';
+  const root = document.getElementById('notebook-calendar');
+  const months = root.querySelector('.nc-months');
+  const ZONE = 'Europe/Oslo';
+  const DAY = 86400000;
+  const localDate = new Intl.DateTimeFormat('en-GB', {
+    timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const monthLabel = new Intl.DateTimeFormat('en-GB', {month:'long',year:'numeric',timeZone:'UTC'});
+  const dayLabel = new Intl.DateTimeFormat('en-GB', {weekday:'long', day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+  const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  const civil = (y,m,d) => new Date(Date.UTC(y,m,d));
+  const addDays = (d,n) => new Date(d.valueOf()+n*DAY);
+  const isoDate = d => d.toISOString().slice(0,10);
+  const monday = d => addDays(d,-((d.getUTCDay()+6)%7));
+  const oslotoday = (now=new Date()) => {
+    const p = Object.fromEntries(localDate.formatToParts(now).map(v=>[v.type,v.value]));
+    return civil(+p.year,+p.month-1,+p.day);
+  };
+  function isoWeek(d) {
+    const thursday = addDays(monday(d),3);
+    const year = thursday.getUTCFullYear();
+    const firstThursday = addDays(monday(civil(year,0,4)),3);
+    return {year,week:1+Math.round((thursday-firstThursday)/(7*DAY))};
+  }
+  // Gregorian computus; Easter Sunday. All arithmetic in UTC civil dates.
+  function easter(year) {
+    const a=year%19, b=Math.floor(year/100), c=year%100;
+    const d=Math.floor(b/4), e=b%4, f=Math.floor((b+8)/25);
+    const g=Math.floor((b-f+1)/3), h=(19*a+b-d-g+15)%30;
+    const i=Math.floor(c/4), k=c%4, l=(32+2*e+2*i-h-k)%7;
+    const m=Math.floor((a+11*h+22*l)/451), x=h+l-7*m+114;
+    return civil(year,Math.floor(x/31)-1,x%31+1);
+  }
+  // Named Norwegian public holidays, plus 1 and 17 May. Ordinary Sundays
+  // use the normal weekend styling, consistent with the existing Notebook.
+  // Includes two holiday names when dates coincide (e.g. 17 May 2027).
+  const holidayCache = new Map();
+  function holidays(year) {
+    if (holidayCache.has(year)) return holidayCache.get(year);
+    const map = new Map();
+    const put = (date,name) => {
+      const key=isoDate(date);
+      map.set(key,[...(map.get(key)||[]),name]);
+    };
+    [[0,1,"New Year's Day"],[4,1,'Labour Day'],[4,17,'Constitution Day'],
+     [11,25,'Christmas Day'],[11,26,'Boxing Day']].forEach(([m,d,name])=>put(civil(year,m,d),name));
+    const es=easter(year);
+    [[-3,'Maundy Thursday'],[-2,'Good Friday'],[0,'Easter Sunday'],[1,'Easter Monday'],
+     [39,'Ascension Day'],[49,'Whit Sunday'],[50,'Whit Monday']].forEach(([n,name])=>put(addDays(es,n),name));
+    holidayCache.set(year,map);
+    return map;
+  }
+  function monthTable(first,today) {
+    const y=first.getUTCFullYear(), m=first.getUTCMonth();
+    const last=civil(y,m+1,0);
+    const start=monday(first);
+    const end=addDays(monday(last),6);
+    const section=document.createElement('section');
+    section.className='nc-month';
+    const heading=document.createElement('h3');
+    heading.className='nc-heading';
+    heading.id='nc-month-'+isoDate(first);
+    heading.textContent=monthLabel.format(first);
+    section.append(heading);
+    const table=document.createElement('table');
+    table.setAttribute('aria-labelledby',heading.id);
+    const cg=document.createElement('colgroup');
+    const wkcol=document.createElement('col'); wkcol.className='nc-week-col'; cg.append(wkcol);
+    for(let j=0;j<7;j++) cg.append(document.createElement('col'));
+    table.append(cg);
+    const head=table.createTHead().insertRow();
+    ['Week',...weekdays].forEach((name,j)=>{
+      const th=document.createElement('th'); th.scope='col';
+      th.textContent=j===0?'Wk':name[0]; th.setAttribute('aria-label',name); head.append(th);
+    });
+    const body=table.createTBody();
+    for(let rowDate=start;rowDate<=end;rowDate=addDays(rowDate,7)) {
+      const tr=body.insertRow();
+      const w=isoWeek(rowDate);
+      const th=document.createElement('th'); th.scope='row'; th.className='nc-week';
+      th.textContent=w.week; th.setAttribute('aria-label','ISO week '+w.week+', '+w.year); tr.append(th);
+      for(let j=0;j<7;j++) {
+        const d=addDays(rowDate,j), key=isoDate(d), inside=d.getUTCMonth()===m;
+        const td=tr.insertCell(); td.dataset.date=key;
+        const names=inside?(holidays(d.getUTCFullYear()).get(key)||[]):[];
+        const now=inside&&key===isoDate(today);
+        if(!inside) td.classList.add('nc-out');
+        if(names.length) {td.classList.add('nc-holiday'); td.dataset.holiday=names.join(' / '); td.title=names.join(' / ');}
+        if(now) {td.classList.add('nc-today'); td.setAttribute('aria-current','date');}
+        const number=document.createElement('span'); number.className='nc-num'; number.textContent=d.getUTCDate(); td.append(number);
+        td.setAttribute('aria-label',dayLabel.format(d)+(names.length?', '+names.join(' and '):'')+(now?', today':'')+(!inside?', outside this month':''));
+      }
+    }
+    section.append(table);
+    return section;
+  }
+  let lastDate='';
+  function draw(today) {
+    lastDate=isoDate(today);
+    const y=today.getUTCFullYear(), m=today.getUTCMonth();
+    months.replaceChildren(monthTable(civil(y,m,1),today),monthTable(civil(y,m+1,1),today));
+  }
+  function refresh() {
+    const now=oslotoday();
+    if(isoDate(now)!==lastDate) draw(now);
+  }
+  refresh();
+  // Rerender after local midnight; catch up immediately on visibility/focus.
+  setInterval(refresh,15000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh();});
+  window.addEventListener('focus',refresh);
+})();
+</script>
+</body>
+</html>
